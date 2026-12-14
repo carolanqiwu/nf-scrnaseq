@@ -89,6 +89,17 @@ they need the scVI output.
 
 For an example, see [`conf/params_multiome_example.yml`](conf/params_multiome_example.yml).
 
+### Final per-sample filter
+
+Set `final_filter: true` to filter each sample after SCRAN, before PCA, clustering and SEACells. It removes cells with
+fewer than 200 genes, flagged doublets, and cells whose % mito is above both the sample median + 2.5 MAD and 8%, then genes
+seen in fewer than 3 remaining cells. The result is `<outdir>/<name>_final.h5ad`, with raw counts in `layers["counts"]`;
+cell numbers are in `rna_final_filter/`. Cutoffs are the `final_filter_*` parameters in `nextflow.config`. It needs
+`aggregation.enable: false`.
+
+To apply it to samples that were already processed, add `--scran_dir <outdir>/rna_scran`. The run then starts from the
+saved SCRAN output and skips all earlier steps, including CellBender.
+
 > [!IMPORTANT]
 > RNA `.h5` files made before this fix have no `interval` field. `-resume` may not notice the change to
 > `bin/extract_rna.py` and can reuse the old files. Either rerun without `-resume`, or keep the old outputs and set
