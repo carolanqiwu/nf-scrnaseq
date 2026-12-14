@@ -8,6 +8,7 @@ include { DOUBLETDETECTION } from './modules/doubletdetection'
 include { AGGREGATION } from './modules/aggregation'
 include { OUTLIER_FILTER } from './modules/outlierfilter'
 include { SCRAN } from './modules/scran'
+include { FINAL_FILTER } from './modules/final_filter'
 include { SCVI } from './modules/scvi'
 include { POSTPROCESSING } from './modules/postprocessing'
 include { CELLTYPIST } from './modules/celltypist'
@@ -15,76 +16,109 @@ include { REPORT } from './modules/report'
 include { SEACELLS } from './modules/seacells'
 
 workflow {
-    // Access the samplesheet
-    sample_sheet_ch = Channel
-    .fromPath(params.samplesheet)
-    .splitCsv(header: true)   // uses column names; order no longer matters
-    .map { row ->
-        // helper to fetch a possibly-missing/blank field as null
-        def opt = { key -> (row.containsKey(key) && row[key]?.toString()?.trim()) ? row[key].toString().trim() : null }
+    def norm_name_ch
+    def norm_h5ad_ch
 
-        def name   = row.name?.toString()?.trim()
-        def raw    = file(row.raw_path)
-        def filt   = row.filtered_path?.toString()?.trim()
-        def demux  = row.demultiplexing?.toString()?.trim()?.toLowerCase()
-
-        // OPTIONAL columns (may be missing or blank)
-        def expDrops   = opt('expected_droplets')
-        def emptyFrac  = opt('empty_drop_training_fraction')
-
-        tuple(name, raw, filt, demux, expDrops, emptyFrac)
-    }
-    out = sample_sheet_ch
-
-    // Extract RNA from multiome data if needed
-    if (params.atac) {
-        EXTRACT_RNA(out)
-        out = EXTRACT_RNA.out.output
-    }
-
-    // run Cellbender
-    if (!params.cellbender.skip) {
-        CELLBENDER(out)
-        out = CELLBENDER.out.output
-    }
-
-    // Run DoubletDetection
-    DOUBLETDETECTION(out)
-
-    // Optional: aggregate the outputs
-    def dd_name_ch = DOUBLETDETECTION.out.name
-    def dd_h5ad_ch = DOUBLETDETECTION.out.output_h5ad
-
-    // 5) Optional aggregation → decide which channels feed OUTLIER_FILTER
-    def outlier_name_ch
-    def outlier_h5ad_ch
-
-    if (params.aggregation.enable) {
-        // collect() gathers all per-sample h5ad paths for AGGREGATION
-        AGGREGATION(dd_h5ad_ch.collect())
-
-        // experiment-level name (single value) – broadcast automatically
-        outlier_name_ch = AGGREGATION.out.name
-
-        // aggregation*.h5ad comes out as a list; flatten() → one file per emission
-        outlier_h5ad_ch = AGGREGATION.out.output_h5ad.flatten()
+    if (params.scran_dir) {
+        // Start from existing SCRAN output: <scran_dir>/<name>_*_scran.h5ad
+        scran_in = Channel
+            .fromPath(params.samplesheet)
+            .splitCsv(header: true)
+            .multiMap { row ->
+                def name = row.name.toString().trim()
+                def found = files("${params.scran_dir}/${name}_*_scran.h5ad")
+                if (found.size() != 1) {
+                    error "Expected one scran h5ad for ${name} in ${params.scran_dir}, found ${found.size()}"
+                }
+                name: name
+                h5ad: found[0]
+            }
+        norm_name_ch = scran_in.name
+        norm_h5ad_ch = scran_in.h5ad
     } else {
-        // No aggregation: pass through per-sample files directly
-        outlier_name_ch = dd_name_ch
-        outlier_h5ad_ch = dd_h5ad_ch
+        // Access the samplesheet
+        sample_sheet_ch = Channel
+        .fromPath(params.samplesheet)
+        .splitCsv(header: true)   // uses column names; order no longer matters
+        .map { row ->
+            // helper to fetch a possibly-missing/blank field as null
+            def opt = { key -> (row.containsKey(key) && row[key]?.toString()?.trim()) ? row[key].toString().trim() : null }
+
+            def name   = row.name?.toString()?.trim()
+            def raw    = file(row.raw_path)
+            def filt   = row.filtered_path?.toString()?.trim()
+            def demux  = row.demultiplexing?.toString()?.trim()?.toLowerCase()
+
+            // OPTIONAL columns (may be missing or blank)
+            def expDrops   = opt('expected_droplets')
+            def emptyFrac  = opt('empty_drop_training_fraction')
+
+            tuple(name, raw, filt, demux, expDrops, emptyFrac)
+        }
+        out = sample_sheet_ch
+
+        // Extract RNA from multiome data if needed
+        if (params.atac) {
+            EXTRACT_RNA(out)
+            out = EXTRACT_RNA.out.output
+        }
+
+        // run Cellbender
+        if (!params.cellbender.skip) {
+            CELLBENDER(out)
+            out = CELLBENDER.out.output
+        }
+
+        // Run DoubletDetection
+        DOUBLETDETECTION(out)
+
+        // Optional: aggregate the outputs
+        def dd_name_ch = DOUBLETDETECTION.out.name
+        def dd_h5ad_ch = DOUBLETDETECTION.out.output_h5ad
+
+        // 5) Optional aggregation → decide which channels feed OUTLIER_FILTER
+        def outlier_name_ch
+        def outlier_h5ad_ch
+
+        if (params.aggregation.enable) {
+            // collect() gathers all per-sample h5ad paths for AGGREGATION
+            AGGREGATION(dd_h5ad_ch.collect())
+
+            // experiment-level name (single value) – broadcast automatically
+            outlier_name_ch = AGGREGATION.out.name
+
+            // aggregation*.h5ad comes out as a list; flatten() → one file per emission
+            outlier_h5ad_ch = AGGREGATION.out.output_h5ad.flatten()
+        } else {
+            // No aggregation: pass through per-sample files directly
+            outlier_name_ch = dd_name_ch
+            outlier_h5ad_ch = dd_h5ad_ch
+        }
+
+        // Filter out outliers — one task per aggregation_h5ad
+        OUTLIER_FILTER(outlier_name_ch, outlier_h5ad_ch)
+
+        // SCRAN normalization
+        SCRAN(OUTLIER_FILTER.out.name, OUTLIER_FILTER.out.outlier_filtered_h5ad)
+        norm_name_ch = SCRAN.out.name
+        norm_h5ad_ch = SCRAN.out.scran_h5ad
     }
 
-    // Filter out outliers — one task per aggregation_h5ad
-    OUTLIER_FILTER(outlier_name_ch, outlier_h5ad_ch)
-
-    // SCRAN normalization
-    SCRAN(OUTLIER_FILTER.out.name, OUTLIER_FILTER.out.outlier_filtered_h5ad)
+    // Final per-sample cell and gene filter, before PCA, clustering and SEACells
+    if (params.final_filter) {
+        if (params.aggregation.enable) {
+            error "final_filter computes its mito cutoff per sample; set aggregation.enable = false"
+        }
+        FINAL_FILTER(norm_name_ch, norm_h5ad_ch)
+        norm_name_ch = FINAL_FILTER.out.name
+        norm_h5ad_ch = FINAL_FILTER.out.filtered_h5ad
+    }
 
     // SCVI batch correction (skip with --scvi.skip for per-sample runs)
     if (params.scvi.skip) {
-        POSTPROCESSING(SCRAN.out.name, SCRAN.out.scran_h5ad)
+        POSTPROCESSING(norm_name_ch, norm_h5ad_ch)
     } else {
-        SCVI(SCRAN.out.name, SCRAN.out.scran_h5ad)
+        SCVI(norm_name_ch, norm_h5ad_ch)
         POSTPROCESSING(SCVI.out.name, SCVI.out.scvi_h5ad)
     }
 

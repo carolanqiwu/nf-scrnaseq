@@ -1,7 +1,9 @@
 process POSTPROCESSING {
     label 'process_medium'
     container "library://mamie_wang/nf-scrnaseq/postprocessing.sif:latest"
-    publishDir "${params.outdir}/rna_postprocessing/", mode: 'copy'
+    publishDir "${params.outdir}/rna_postprocessing/", mode: 'copy', enabled: !params.final_filter
+    publishDir "${params.outdir}/", mode: 'copy', enabled: params.final_filter,
+        saveAs: { fn -> fn.replace('_final_filtered_postprocessing', '_final') }
     cache 'lenient'
 
     input:
