@@ -64,6 +64,12 @@ def write_10X_h5(adata, file):
     ftrs.create_dataset(
         "name", data=np.array(adata.var.index, dtype=f"|S{str_max(adata.var.index)}")
     )
+    # Gene positions (Cell Ranger ARC only); needed by Peak2Gene in nf-Multiome_ATAC.
+    if "interval" in adata.var:
+        ftrs.create_dataset(
+            "interval",
+            data=np.array(adata.var.interval, dtype=f"|S{str_max(adata.var.interval)}"),
+        )
     grp.create_dataset(
         "indices", data=np.array(adata.X.indices, dtype=f"<i{int_max(adata.X.indices)}")
     )
@@ -74,6 +80,17 @@ def write_10X_h5(adata, file):
         "shape",
         data=np.array(list(adata.X.shape)[::-1], dtype=f"<i{int_max(adata.X.shape)}"),
     )
+
+
+def read_intervals(file):
+    """Map gene ID to genomic interval from a 10x h5 file (None if it has no intervals)."""
+    with h5py.File(file, "r") as f:
+        ftrs = f["matrix/features"]
+        if "interval" not in ftrs:
+            return None
+        return {
+            i.decode(): v.decode() for i, v in zip(ftrs["id"][:], ftrs["interval"][:])
+        }
 
 
 parser = argparse.ArgumentParser(
@@ -89,6 +106,11 @@ mdata.var_names_make_unique()
 
 rna = mdata.mod["rna"]
 atac = mdata.mod["atac"]
+
+# Genes without a position keep Cell Ranger's "NA" placeholder.
+intervals = read_intervals(args.input_h5)
+if intervals is not None:
+    rna.var["interval"] = [intervals.get(i, "NA") for i in rna.var["gene_ids"]]
 
 write_10X_h5(rna, args.output_rna_h5)
 atac.write_h5ad(args.output_atac_h5ad)

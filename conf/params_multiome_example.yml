@@ -1,0 +1,29 @@
+# Example parameters for per-sample 10x Multiome runs (RNA stage before nf-Multiome_ATAC).
+samplesheet: "./samplesheet.csv"
+outdir: "./results"
+atac: true                       # 10x Multiome input: split RNA / ATAC
+aggregation:
+  enable: false                  # per-sample objects (needed for nf-Multiome_ATAC)
+cellbender:
+  skip: false
+remove_doublets: false
+remove_outliers: false
+scvi:
+  skip: true                     # one sample per run: no batch correction
+postprocessing:
+  n_pca_components: 100
+  n_diffmap_components: 20
+celltypist:
+  skip: true                     # needs the scVI output
+report:
+  plot: ""
+seacells:
+  n_SEACells: 25
+  build_kernel_on: "X_pca"
+  n_waypoint_eigs: 10
+mount: "/home,/data1,/scratch,/usersoftware"
+with_gpu: true
+maxForks: 2
+max_memory: "512.GB"
+max_time: "48.h"
+max_cpus: 16

@@ -71,3 +71,25 @@ nextflow run ./main.nf \
    -params-file ./params.yml \
    -w ./work/
 ```
+
+## Changes on the `multiome-fix` branch
+
+Based on joechanlab/nf-scrnaseq `7cb29bc`. These changes support running 10x Multiome samples one at a time before
+[nf-Multiome_ATAC](https://github.com/carolanqiwu/nf-Multiome_ATAC/tree/multiome-fix).
+
+| Change | Why | Where |
+|---|---|---|
+| Keep gene positions (`interval`) in `<name>_raw_RNA.h5` and `<name>_filtered_RNA.h5` | The field was dropped, so `ATAC_PEAK2GENE` in nf-Multiome_ATAC failed with `'names' attribute [3] must be the same length as the vector [0]` | `bin/extract_rna.py` |
+| Pass `empty_drop_training_fraction` through `EXTRACT_RNA` | The workflow and `CELLBENDER` use six values per sample, but `EXTRACT_RNA` declared only five, so they did not match when `atac: true` | `modules/extract_rna/main.nf` |
+| New `scvi.skip` parameter (default `false`) | A single-sample run needs no batch correction | `main.nf`, `modules/postprocessing/main.nf`, `nextflow.config` |
+| `conf/iris_cpu.config` | Packages in `~/.local` leaked into the container and broke `EXTRACT_RNA` (`No module named 'yaml'`); it also uses the `cpu` and `gpu` partitions | use with `-c conf/iris_cpu.config` |
+
+With `scvi.skip: true`, postprocessing uses the SCRAN output directly. CellTypist and the report are skipped too, because
+they need the scVI output.
+
+For an example, see [`conf/params_multiome_example.yml`](conf/params_multiome_example.yml).
+
+> [!IMPORTANT]
+> RNA `.h5` files made before this fix have no `interval` field. `-resume` may not notice the change to
+> `bin/extract_rna.py` and can reuse the old files. Either rerun without `-resume`, or keep the old outputs and set
+> `peak2gene_rna_h5` in nf-Multiome_ATAC.

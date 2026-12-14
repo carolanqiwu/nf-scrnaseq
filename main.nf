@@ -80,14 +80,18 @@ workflow {
     // SCRAN normalization
     SCRAN(OUTLIER_FILTER.out.name, OUTLIER_FILTER.out.outlier_filtered_h5ad)
 
-    // SCVI batch correction
-    SCVI(SCRAN.out.name, SCRAN.out.scran_h5ad)
+    // SCVI batch correction (skip with --scvi.skip for per-sample runs)
+    if (params.scvi.skip) {
+        POSTPROCESSING(SCRAN.out.name, SCRAN.out.scran_h5ad)
+    } else {
+        SCVI(SCRAN.out.name, SCRAN.out.scran_h5ad)
+        POSTPROCESSING(SCVI.out.name, SCVI.out.scvi_h5ad)
+    }
 
-    // Postprocessing
-    POSTPROCESSING(SCVI.out.name, SCVI.out.scvi_h5ad)
-
-    // Celltypist and Report
-    if (params.celltypist.skip) {
+    // Celltypist and Report (both need the scVI postprocessing output)
+    if (params.scvi.skip) {
+        // skipped
+    } else if (params.celltypist.skip) {
         REPORT(POSTPROCESSING.out.name, POSTPROCESSING.out.postprocessing_h5ad, POSTPROCESSING.out.postprocessing_scvi_h5ad)
     } else {
         CELLTYPIST(POSTPROCESSING.out.name, POSTPROCESSING.out.postprocessing_scvi_h5ad, POSTPROCESSING.out.postprocessing_h5ad)

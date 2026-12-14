@@ -6,10 +6,10 @@ process EXTRACT_RNA {
     cache 'lenient'
 
     input:
-    tuple val(name), path(raw_path), val(filtered_path), val(demultiplexing), val(expected_droplets)
+    tuple val(name), path(raw_path), val(filtered_path), val(demultiplexing), val(expected_droplets), val(empty_drop_training_fraction)
 
     output:
-    tuple val(name), path("${name}_raw_RNA.h5"), path("${name}_filtered_RNA.h5"), val(demultiplexing), val(expected_droplets), emit: output
+    tuple val(name), path("${name}_raw_RNA.h5"), path("${name}_filtered_RNA.h5"), val(demultiplexing), val(expected_droplets), val(empty_drop_training_fraction), emit: output
     path "${name}_raw_ATAC.h5ad", emit: atac_raw
     path "${name}_filtered_ATAC.h5ad", emit: atac_filtered
 
